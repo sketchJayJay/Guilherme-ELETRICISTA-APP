@@ -1,0 +1,85 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import icon %}
+{% set title = 'Registrar revisão' if completing else ('Editar instalação' if installation else 'Nova instalação') %}
+{% block title %}{{ title }} · {{ app_settings.business_name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ title }}</h1></div></div>
+<form method="post" class="card review-form" id="air-review-form"
+      data-fixed-anchor="{{ installation.last_review_on if installation and installation.last_review_on and not completing else '' }}">
+  <input type="hidden" name="token" value="{{ token }}">
+  {% if installation %}<input type="hidden" name="version" value="{{ installation.version }}">
+  {% else %}<input type="hidden" name="installation_key" value="{{ values.get('installation_key', '') }}">{% endif %}
+
+  {% if completing %}
+    <div class="card-head review-contact">
+      {{ icon('snow') }}
+      <div><strong>{{ installation.client.name }}</strong>
+        <span>{{ installation.equipment or 'Ar-condicionado' }} · Instalado em {{ installation.installed_on|datebr }}</span>
+        <span>Revisão prevista para {{ installation.next_review_on|datebr }}</span>
+      </div>
+    </div>
+  {% endif %}
+  <div class="card-body form-grid">
+    {% if completing %}
+      <div class="field">
+        <label for="review-anchor">Revisão realizada em</label>
+        <input class="input" type="date" name="reviewed_on" id="review-anchor" required
+               min="{{ installation.last_review_on + timedelta(days=1) if installation.last_review_on else installation.installed_on }}"
+               max="{{ today }}" value="{{ values.get('reviewed_on', '') }}">
+      </div>
+    {% else %}
+      <div class="field full">
+        <label for="review-client">Cliente</label>
+        <select class="select" id="review-client" name="client_id" required>
+          <option value="">Selecione o cliente</option>
+          <option value="new" {% if values.get('client_id') == 'new' %}selected{% endif %}>+ Cadastrar novo cliente</option>
+          {% for c in clients %}
+            <option value="{{ c.id }}" data-phone="{{ c.phone or '' }}" {% if values.get('client_id') == c.id|string %}selected{% endif %}>{{ c.name }}{% if c.phone %} · {{ c.phone }}{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field full" id="review-new-client">
+        <label for="review-name">Nome do novo cliente</label>
+        <input class="input" id="review-name" name="name" maxlength="140" autocomplete="name" value="{{ values.get('name', '') }}">
+      </div>
+      <div class="field">
+        <label for="review-phone">Telefone de contato</label>
+        <input class="input" id="review-phone" type="tel" name="phone" autocomplete="tel" maxlength="40"
+               placeholder="(32) 99999-1234" value="{{ values.get('phone') or '' }}" aria-describedby="review-phone-hint">
+        <small class="help" id="review-phone-hint">Use o DDD para abrir o WhatsApp. O contato pode ser específico deste aparelho.</small>
+      </div>
+      <div class="field">
+        <label for="review-equipment">Aparelho ou ambiente (opcional)</label>
+        <input class="input" id="review-equipment" name="equipment" maxlength="160" placeholder="Ex.: Split 12.000 BTU da sala"
+               value="{{ values.get('equipment', '') }}">
+      </div>
+      <div class="field">
+        <label for="review-anchor">Instalado em</label>
+        <input class="input" type="date" name="installed_on" id="review-anchor" required
+               {% if installation and installation.last_review_on %}max="{{ installation.last_review_on }}"{% endif %}
+               value="{{ values.get('installed_on', '') }}">
+      </div>
+    {% endif %}
+    <div class="field">
+      <label for="review-next">Próxima revisão</label>
+      <input class="input" type="date" name="next_review_on" id="review-next" value="{{ values.get('next_review_on', '') }}"
+             aria-describedby="review-date-hint">
+      <small class="help" id="review-date-hint">
+        {% if completing %}Sugerida para seis meses após a revisão realizada.
+        {% elif installation and installation.last_review_on %}Sugerida para seis meses após a última revisão ({{ installation.last_review_on|datebr }}).
+        {% else %}Sugerida para seis meses após a instalação.{% endif %} Você pode alterar a data.
+      </small>
+      <noscript><small class="help">Deixe em branco para usar a data sugerida.</small></noscript>
+    </div>
+    <div class="field full"><div class="actions">
+      <button class="btn primary" type="submit">{{ icon('check') }}{{ 'Salvar revisão' if completing else 'Salvar instalação' }}</button>
+      <a class="btn" href="{{ url_for('air_reviews') }}">Cancelar</a>
+      {% if installation and not completing %}
+        <button class="btn danger" type="submit" formnovalidate formaction="{{ url_for('air_review_delete', installation_id=installation.id) }}"
+                onclick="return confirmDelete('Excluir esta instalação e suas datas de revisão?')">Excluir instalação</button>
+      {% endif %}
+    </div></div>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='air_reviews.js') }}"></script>{% endblock %}

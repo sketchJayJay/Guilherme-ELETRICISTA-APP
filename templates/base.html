@@ -1,6 +1,7 @@
 {% from 'ui.html' import icon %}
 {% set ep = request.endpoint or '' %}
 {% set page_names = {'dashboard':'Visão geral','agenda':'Agenda','clients':'Clientes','quotes':'Orçamentos','services':'Serviços','finance':'Financeiro','reports':'Relatórios','team':'Equipe','materials':'Materiais','settings':'Configurações','helper_dashboard':'Meu dia','service_new':'Novo serviço','service_edit':'Editar serviço','service_detail':'Ordem de serviço','client_new':'Novo cliente','client_edit':'Editar cliente','client_detail':'Histórico do cliente','quote_new':'Novo orçamento','quote_edit':'Editar orçamento','quote_detail':'Proposta','finance_new':'Novo lançamento','finance_edit':'Editar lançamento','team_workdays':'Dias da equipe'} %}
+{% set review_pages = {'air_reviews':'Revisões de ar', 'air_review_form':'Instalação de ar-condicionado', 'air_review_complete':'Registrar revisão'} %}
 <!doctype html>
 <html lang="pt-BR">
 <head>
@@ -15,6 +16,7 @@
 <link rel="apple-touch-icon" href="{{ url_for('static', filename='icon-192.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20261007">
 <link rel="stylesheet" href="{{ url_for('static', filename='executive.css') }}?v=20261007-1">
+{% if ep in review_pages %}<link rel="stylesheet" href="{{ url_for('static', filename='air_reviews.css') }}">{% endif %}
 </head>
 <body class="executive {% if ep=='dashboard' %}is-dashboard{% endif %}" data-search-url="{{ url_for('global_search') if not is_employee else '' }}">
 <a class="skip-link" href="#main-content">Ir para o conteúdo</a>
@@ -34,6 +36,7 @@
       ('dashboard','Visão geral','home',ep=='dashboard'),
       ('agenda','Agenda','calendar',ep=='agenda'),
       ('services','Serviços','wrench',ep.startswith('service')),
+      ('air_reviews','Revisões de ar','snow',ep.startswith('air_review')),
       ('quotes','Orçamentos','file',ep.startswith('quote')),
       ('clients','Clientes','users',ep.startswith('client'))] %}
     <a href="{{ url_for(endpoint) }}" class="{{ 'active' if active else '' }}" {% if active %}aria-current="page"{% endif %}>{{ icon(symbol) }}<span>{{ label }}</span>{% if active %}<i class="nav-active-dot"></i>{% endif %}</a>
@@ -56,7 +59,7 @@
 <div class="sidebar-overlay no-print" onclick="closeSidebar()"></div>
 <main class="main">
 <header class="topbar no-print">
-  <div class="topbar-heading"><button class="icon-button menu-square" type="button" onclick="toggleSidebar()" aria-controls="appSidebar" aria-expanded="false" aria-label="Abrir menu">{{ icon('menu') }}</button><div><small>GUILHERME <span>ELÉTRICA & CLIMATIZAÇÃO</span></small><strong>{{ page_names.get(ep, 'Área de trabalho') }}</strong></div></div>
+  <div class="topbar-heading"><button class="icon-button menu-square" type="button" onclick="toggleSidebar()" aria-controls="appSidebar" aria-expanded="false" aria-label="Abrir menu">{{ icon('menu') }}</button><div><small>GUILHERME <span>ELÉTRICA & CLIMATIZAÇÃO</span></small><strong>{{ review_pages.get(ep) or page_names.get(ep, 'Área de trabalho') }}</strong></div></div>
   <div class="topbar-actions">
     {% if not is_employee %}
     <button class="search-trigger" type="button" aria-label="Buscar no sistema" data-open-search>{{ icon('search') }}<span>Buscar no sistema</span><kbd>Ctrl K</kbd></button>
@@ -66,10 +69,11 @@
   </div>
 </header>
 <div class="content" id="main-content" tabindex="-1">
-{% set main_pages = ['dashboard','agenda','clients','quotes','services','finance','reports','team','materials','settings','helper_dashboard'] %}
+{% set main_pages = ['dashboard','agenda','clients','quotes','services','air_reviews','finance','reports','team','materials','settings','helper_dashboard'] %}
 {% if (ep not in main_pages and ep not in ['login','setup','logout']) or (ep=='finance' and request.args.get('focus')) %}
   {% if ep=='finance' %}{% set back_fallback=url_for('finance',month=request.args.get('month')) %}
   {% elif ep.startswith('service') %}{% set back_fallback=url_for('services') %}
+  {% elif ep.startswith('air_review') %}{% set back_fallback=url_for('air_reviews') %}
   {% elif ep.startswith('client') %}{% set back_fallback=url_for('clients') %}
   {% elif ep.startswith('quote') %}{% set back_fallback=url_for('quotes') %}
   {% elif ep.startswith('finance') %}{% set back_fallback=url_for('finance') %}
@@ -103,7 +107,7 @@
 </dialog>
 <dialog class="create-dialog no-print" id="createDialog" aria-labelledby="createTitle">
   <div class="dialog-heading"><div><small>COMECE POR AQUI</small><h2 id="createTitle">O que vamos criar?</h2></div><button class="icon-button" type="button" data-close-dialog aria-label="Fechar atalhos">{{ icon('close') }}</button></div>
-  {% for endpoint,label,hint,symbol in [('service_new','Novo serviço','Agende um atendimento','wrench'),('quote_new','Novo orçamento','Prepare uma proposta','file'),('client_new','Novo cliente','Cadastre nome e contato','users'),('finance_new','Novo gasto','Registre uma despesa','wallet')] %}
+  {% for endpoint,label,hint,symbol in [('service_new','Novo serviço','Agende um atendimento','wrench'),('air_review_form','Nova instalação','Marque a revisão do ar-condicionado','snow'),('quote_new','Novo orçamento','Prepare uma proposta','file'),('client_new','Novo cliente','Cadastre nome e contato','users'),('finance_new','Novo gasto','Registre uma despesa','wallet')] %}
   <a class="create-option" href="{{ url_for(endpoint) }}"><span class="create-option-icon">{{ icon(symbol) }}</span><span><strong>{{ label }}</strong><small>{{ hint }}</small></span>{{ icon('chevron') }}</a>
   {% endfor %}
 </dialog>

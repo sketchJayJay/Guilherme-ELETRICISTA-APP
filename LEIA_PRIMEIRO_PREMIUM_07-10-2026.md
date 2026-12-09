@@ -1,6 +1,14 @@
 # Guilherme Elétrica e Climatização — versão Executive
 
-Atualização de 07/10/2026.
+Versão Executive de 07/10/2026, atualizada em 09/12/2026.
+
+## Revisões de ar-condicionado
+
+No celular, abra **Mais → Revisões de ar → Nova instalação**. Selecione o cliente ou cadastre nome e telefone na mesma tela. Para diferenciar dois aparelhos do mesmo cliente, preencha **Aparelho ou ambiente**.
+
+Ao informar **Instalado em**, o sistema sugere a próxima revisão seis meses depois. A data é editável. Quando o mês de destino for mais curto, a sugestão usa o último dia desse mês.
+
+Use **Registrar revisão** após o atendimento. Informe o dia em que a manutenção foi realizada e confirme o próximo retorno. A lista mostra o telefone, a instalação e o vencimento de cada aparelho, com filtros para atrasadas, hoje e próximos 30 dias.
 
 ## O que melhorou
 

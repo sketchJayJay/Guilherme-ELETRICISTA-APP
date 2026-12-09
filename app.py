@@ -6,8 +6,10 @@ import zipfile
 import base64
 import uuid
 import json
+import secrets
 import threading
 import unicodedata
+from calendar import monthrange
 from datetime import datetime, date, timedelta
 from zoneinfo import ZoneInfo
 from functools import wraps
@@ -20,6 +22,9 @@ from flask import (
 )
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import func, or_, text as sql_text, inspect as sa_inspect
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import contains_eager
+from sqlalchemy.orm.exc import StaleDataError
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -89,6 +94,30 @@ class Client(db.Model):
 
     services = db.relationship("Service", backref="client", lazy=True)
     quotes = db.relationship("Quote", backref="client", lazy=True)
+    air_installations = db.relationship("AirInstallation", back_populates="client",
+                                        order_by="AirInstallation.next_review_on")
+
+
+class AirInstallation(db.Model):
+    id = db.Column(db.String(32), primary_key=True)
+    client_id = db.Column(db.Integer, db.ForeignKey("client.id"), nullable=False, index=True)
+    client = db.relationship("Client", back_populates="air_installations")
+    equipment = db.Column(db.String(160), nullable=False, default="")
+    phone_override = db.Column(db.String(40), nullable=False, default="")
+    installed_on = db.Column(db.Date, nullable=False)
+    last_review_on = db.Column(db.Date)
+    next_review_on = db.Column(db.Date, nullable=False, index=True)
+    version = db.Column(db.Integer, nullable=False, default=1)
+    __mapper_args__ = {"version_id_col": version}
+
+    @property
+    def contact_phone(self):
+        return self.phone_override or self.client.phone or ""
+
+    @property
+    def whatsapp_number(self):
+        phone = self.contact_phone
+        return air_phone_digits(phone) if 10 <= len(phone_digits(phone)) <= 15 else ""
 
 
 class Service(db.Model):
@@ -1342,8 +1371,8 @@ def client_edit(client_id):
 @admin_required
 def client_delete(client_id):
     client = Client.query.get_or_404(client_id)
-    if client.services or client.quotes:
-        flash("Esse cliente possui serviços ou orçamentos. Exclua primeiro esses registros para evitar apagar o histórico por engano.", "error")
+    if client.services or client.quotes or client.air_installations:
+        flash("O cliente possui serviços, orçamentos ou instalações de ar-condicionado vinculados. Consulte os registros antes de excluí-lo.", "error")
         return redirect(url_for("client_detail", client_id=client.id))
     FinanceEntry.query.filter_by(client_id=client.id).update({FinanceEntry.client_id: None}, synchronize_session=False)
     EmployeeTask.query.filter_by(client_id=client.id).update({EmployeeTask.client_id: None}, synchronize_session=False)
@@ -1351,6 +1380,223 @@ def client_delete(client_id):
     db.session.commit()
     flash("Cliente excluído.", "success")
     return redirect(url_for("clients"))
+
+
+# -------------------- Revisões de ar-condicionado --------------------
+def air_phone_digits(phone):
+    digits = phone_digits(phone)
+    if len(digits) in (10, 11) and not (phone or "").lstrip().startswith("+"):
+        return "55" + digits
+    return digits
+
+
+def six_months_after(day):
+    month_index = day.month - 1 + 6
+    year = day.year + month_index // 12
+    if year > date.max.year:
+        return None
+    month = month_index % 12 + 1
+    return date(year, month, min(day.day, monthrange(year, month)[1]))
+
+
+def next_air_review_date(anchor, value):
+    due = parse_date(value) if value else six_months_after(anchor)
+    if not due:
+        raise ValueError("Informe uma data válida para a próxima revisão.")
+    if due <= anchor:
+        raise ValueError("A próxima revisão deve ser posterior à instalação ou à última revisão realizada.")
+    return due
+
+
+def air_review_token():
+    if "air_review_token" not in session:
+        session["air_review_token"] = secrets.token_hex(24)
+    return session["air_review_token"]
+
+
+def review_conflict():
+    db.session.rollback()
+    flash("Esse registro já foi alterado. Confira as datas atuais antes de continuar.", "error")
+    return redirect(url_for("air_reviews"))
+
+
+def check_review_submission(installation=None):
+    token = request.form.get("token", "").encode()
+    expected = session.get("air_review_token", "").encode()
+    if not expected or not secrets.compare_digest(token, expected):
+        abort(400)
+    if installation and request.form.get("version", type=int) != installation.version:
+        return review_conflict()
+
+
+def save_air_review(message, new_id=None):
+    try:
+        db.session.commit()
+    except StaleDataError:
+        return review_conflict()
+    except IntegrityError:
+        db.session.rollback()
+        if not new_id or db.session.get(AirInstallation, new_id) is None:
+            raise
+        message = "Esta instalação já foi cadastrada."
+    flash(message, "success")
+    return redirect(url_for("air_reviews"))
+
+
+def air_review_contact(values, clients):
+    choice = values.get("client_id", "")
+    phone = values.get("phone", "").strip()
+    client = None
+    if choice == "new":
+        name = values.get("name", "").strip()
+        if not name or len(name) > 140 or name.casefold() == SYSTEM_QUOTE_CLIENT_NAME.casefold():
+            raise ValueError("Informe o nome do cliente para cadastrar a instalação.")
+    else:
+        client = next((c for c in clients if str(c.id) == choice), None)
+        if not client:
+            raise ValueError("Selecione um cliente ou escolha cadastrar um novo.")
+        phone = phone or client.phone or ""
+
+    digits = phone_digits(phone)
+    if not 8 <= len(digits) <= 15 or len(phone) > 40 or any(c not in "0123456789()+-. " for c in phone):
+        raise ValueError("Informe um telefone válido, por exemplo (32) 99999-1234.")
+    if choice == "new":
+        # Um novo envio com o mesmo nome e contato aproveita a ficha já existente.
+        client = next((c for c in clients if c.name.casefold() == name.casefold()
+                       and air_phone_digits(c.phone) == air_phone_digits(phone)), None)
+        if client is None:
+            client = Client(name=name, phone=phone)
+            db.session.add(client)
+    if not client.phone:
+        client.phone = phone
+    return client, "" if air_phone_digits(client.phone) == air_phone_digits(phone) else phone
+
+
+@app.get("/revisoes")
+@admin_required
+def air_reviews():
+    today = local_today()
+    q = request.args.get("q", "").strip()[:160]
+    period = request.args.get("period", "")
+    query = AirInstallation.query.join(AirInstallation.client).options(contains_eager(AirInstallation.client))
+    if period == "late":
+        query = query.filter(AirInstallation.next_review_on < today)
+    elif period == "today":
+        query = query.filter(AirInstallation.next_review_on == today)
+    elif period == "soon":
+        query = query.filter(AirInstallation.next_review_on.between(today, today + timedelta(days=30)))
+    else:
+        period = ""
+    if q:
+        phone = func.coalesce(func.nullif(AirInstallation.phone_override, ""), Client.phone, "")
+        match = or_(Client.name.contains(q, autoescape=True), AirInstallation.equipment.contains(q, autoescape=True))
+        if all(ch.isdigit() or ch in "()+-. " for ch in q) and phone_digits(q):
+            for separator in "()+-. ":
+                phone = func.replace(phone, separator, "")
+            match = or_(match, phone.contains(phone_digits(q)))
+        query = query.filter(match)
+    installations = query.order_by(AirInstallation.next_review_on, Client.name, AirInstallation.id).all()
+    return render_template("air_reviews.html", installations=installations, q=q, period=period)
+
+
+@app.route("/revisoes/nova", defaults={"installation_id": None}, methods=["GET", "POST"])
+@app.route("/revisoes/<installation_id>/editar", methods=["GET", "POST"])
+@admin_required
+def air_review_form(installation_id):
+    installation = db.get_or_404(AirInstallation, installation_id) if installation_id else None
+    clients_list = Client.query.filter(Client.name != SYSTEM_QUOTE_CLIENT_NAME).order_by(Client.name, Client.id).all()
+    if request.method == "POST":
+        conflict = check_review_submission(installation)
+        if conflict:
+            return conflict
+        values = request.form
+        if not installation:
+            try:
+                new_id = uuid.UUID(values.get("installation_key", "")).hex
+            except ValueError:
+                abort(400)
+            if db.session.get(AirInstallation, new_id):
+                flash("Esta instalação já foi cadastrada.", "success")
+                return redirect(url_for("air_reviews"))
+        try:
+            installed = parse_date(values.get("installed_on"))
+            if not installed:
+                raise ValueError("Informe a data da instalação.")
+            last = installation.last_review_on if installation else None
+            if last and installed > last:
+                raise ValueError("A instalação deve ser anterior ou igual à última revisão realizada.")
+            due = next_air_review_date(last or installed, values.get("next_review_on"))
+            equipment = values.get("equipment", "").strip()
+            if len(equipment) > 160:
+                raise ValueError("Use até 160 caracteres para identificar o aparelho.")
+            client, phone_override = air_review_contact(values, clients_list)
+        except ValueError as exc:
+            flash(str(exc), "error")
+        else:
+            creating = installation is None
+            if creating:
+                installation = AirInstallation(id=new_id)
+                db.session.add(installation)
+            installation.client = client
+            installation.phone_override = phone_override
+            installation.equipment = equipment
+            installation.installed_on = installed
+            installation.next_review_on = due
+            return save_air_review("Instalação cadastrada." if creating else "Instalação atualizada.",
+                                   new_id=installation.id if creating else None)
+    else:
+        selected_id = request.args.get("client_id", type=int)
+        selected = installation.client if installation else next((c for c in clients_list if c.id == selected_id), None)
+        values = {
+            "installation_key": installation_id or uuid.uuid4().hex,
+            "client_id": str(selected.id) if selected else ("" if clients_list else "new"),
+            "phone": installation.contact_phone if installation else (selected.phone if selected else ""),
+            "equipment": installation.equipment if installation else "",
+            "installed_on": installation.installed_on if installation else local_today(),
+            "next_review_on": "",
+        }
+        if installation and installation.next_review_on != six_months_after(installation.last_review_on or installation.installed_on):
+            values["next_review_on"] = installation.next_review_on
+    return render_template("air_review_form.html", installation=installation, clients=clients_list,
+                           values=values, token=air_review_token()), 422 if request.method == "POST" else 200
+
+
+@app.route("/revisoes/<installation_id>/realizar", methods=["GET", "POST"])
+@admin_required
+def air_review_complete(installation_id):
+    installation = db.get_or_404(AirInstallation, installation_id)
+    values = {"reviewed_on": local_today(), "next_review_on": ""}
+    if request.method == "POST":
+        conflict = check_review_submission(installation)
+        if conflict:
+            return conflict
+        values = request.form
+        try:
+            reviewed = parse_date(values.get("reviewed_on"))
+            if not reviewed or reviewed < installation.installed_on or reviewed > local_today():
+                raise ValueError("Informe uma data de revisão entre a instalação e hoje.")
+            if installation.last_review_on and reviewed <= installation.last_review_on:
+                raise ValueError("A data precisa ser posterior à última revisão já registrada.")
+            due = next_air_review_date(reviewed, values.get("next_review_on"))
+        except ValueError as exc:
+            flash(str(exc), "error")
+        else:
+            installation.last_review_on = reviewed
+            installation.next_review_on = due
+            return save_air_review(f"Revisão registrada. Próxima revisão em {due:%d/%m/%Y}.")
+    return render_template("air_review_form.html", installation=installation, completing=True,
+                           values=values, token=air_review_token()), 422 if request.method == "POST" else 200
+
+
+@app.post("/revisoes/<installation_id>/excluir")
+@admin_required
+def air_review_delete(installation_id):
+    installation = db.get_or_404(AirInstallation, installation_id)
+    conflict = check_review_submission(installation)
+    if conflict:
+        return conflict
+    db.session.delete(installation)
+    return save_air_review("Instalação excluída.")
 
 
 # -------------------- Agenda / Services --------------------

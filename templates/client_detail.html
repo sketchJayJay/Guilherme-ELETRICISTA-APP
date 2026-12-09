@@ -16,6 +16,10 @@
       <span class="client-action-icon">▤</span>
       <span><strong>Novo orçamento</strong><small>Criar orçamento para este cliente</small></span>
     </a>
+    <a class="client-action-card" href="{{ url_for('air_review_form', client_id=client.id) }}">
+      <span class="client-action-icon" aria-hidden="true">❄</span>
+      <span><strong>Nova instalação</strong><small>Marcar a revisão do ar-condicionado</small></span>
+    </a>
   </div>
 </div>
 
@@ -24,4 +28,19 @@
 <div class="card"><div class="card-head"><h2>Dados do cliente</h2></div><div class="card-body"><p><strong>Endereço:</strong><br>{{ client.address or 'Não informado' }}</p><p><strong>Referência:</strong><br>{{ client.reference or 'Não informada' }}</p><p><strong>Observações:</strong><br>{{ client.notes or 'Sem observações.' }}</p><div class="actions">{% if client.phone %}<a class="btn success" target="_blank" href="https://wa.me/{{ client.phone|wa }}">Abrir WhatsApp</a>{% endif %}{% if client.address %}<a class="btn maps-btn" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query={{ client.address|urlencode }}">📍 Abrir no Maps</a>{% endif %}</div></div></div></div>
 <div class="card" style="margin-top:18px"><div class="card-head"><h2>Orçamentos</h2></div><div class="card-body"><div class="list">{% for q in quotes %}<div class="quote-row"><div><div class="row-title">{{ q.title }}</div><div class="row-sub">{{ q.quote_date|datebr }} · {{ q.total_value|money }}</div></div><div class="actions"><span class="badge {{ q.status }}">{{ quote_status_labels[q.status] }}</span><a class="btn sm" href="{{ url_for('quote_detail', quote_id=q.id) }}">Abrir</a><form method="post" action="{{ url_for('quote_delete', quote_id=q.id) }}" onsubmit="return confirmDelete('Excluir definitivamente este orçamento?')"><button class="btn sm danger" type="submit">Excluir</button></form></div></div>{% else %}<div class="empty">Nenhum orçamento.</div>{% endfor %}</div></div></div>
 
+{% if client.air_installations %}
+<section class="card" style="margin-top:18px">
+  <div class="card-head"><h2>Revisões de ar-condicionado</h2></div>
+  <div class="card-body list">
+    {% for item in client.air_installations %}
+      <div class="service-row">
+        <div><strong>{{ item.equipment or 'Ar-condicionado' }}</strong>
+          <div class="row-sub">Instalado em {{ item.installed_on|datebr }} · Próxima revisão em {{ item.next_review_on|datebr }}</div>
+        </div>
+        <a class="btn sm" href="{{ url_for('air_review_form', installation_id=item.id) }}">Editar instalação</a>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 {% endblock %}

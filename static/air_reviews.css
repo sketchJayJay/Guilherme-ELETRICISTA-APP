@@ -1,0 +1,77 @@
+.executive .review-form {
+  max-width: 800px;
+}
+.executive .review-form [hidden] {
+  display: none;
+}
+.executive .review-form .field label {
+  font-size: 12px;
+  letter-spacing: .01em;
+}
+.executive .review-form input[type="date"] {
+  min-width: 0;
+  width: 100%;
+}
+.executive .review-contact {
+  justify-content: flex-start;
+  gap: 14px;
+}
+.executive .review-contact > .ui-icon {
+  color: var(--brand2);
+  flex-shrink: 0;
+}
+.executive .review-contact span,
+.executive .review-last {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 3px;
+}
+.executive .review-list td,
+.executive .review-contact {
+  overflow-wrap: anywhere;
+}
+.executive .review-phone {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  color: var(--brand2);
+  text-decoration: none;
+}
+.executive .review-phone .ui-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+.executive .review-phone:hover {
+  text-decoration: underline;
+}
+.executive .review-due {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.executive .review-scheduled {
+  color: #abcfee;
+  background: #76b9ee12;
+  border-color: #76b9ee38;
+}
+.executive .review-list .empty-state .text-link {
+  margin-top: 10px;
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  .executive .review-list .table :is(th, td) {
+    padding: 12px 10px;
+  }
+}
+@media (max-width: 760px) {
+  .executive .review-phone {
+    min-height: 32px;
+  }
+  .executive .review-form .actions .btn,
+  .executive .review-list .actions .btn {
+    min-height: 44px;
+  }
+}
